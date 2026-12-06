@@ -3,6 +3,7 @@ window.MG = window.MG || {};
 MG.CONSTANTS = {
     APP_VERSION: '1.1.0',
     APP_BUILD: 110,
+    GITHUB_REPO: 'smailmelki/M_MarioApp',
     VIEW_WIDTH: 960,
     VIEW_HEIGHT: 540,
     TILE_SIZE: 36,

@@ -4,8 +4,14 @@
   "description": "Super Mario Classic – ملكي منصف (2D HTML5 Canvas Platformer)",
   "main": "index.html",
   "scripts": {
-    "verify": "node scripts/verify.js"
+    "verify": "node scripts/verify.js",
+    "build:web": "node scripts/build-web.js"
   },
   "author": "ملكي منصف",
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/core": "^9.1.0"
+  }
 }

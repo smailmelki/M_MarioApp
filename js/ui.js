@@ -423,7 +423,29 @@ MG.UI = (function () {
         const fileInput = document.getElementById('input-import-save');
 
         if (btnCheck) btnCheck.onclick = () => runUpdateCheck();
-        if (btnApply) btnApply.onclick = () => MG.Updater && MG.Updater.applyUpdate();
+        if (btnApply) {
+            btnApply.onclick = async () => {
+                if (!MG.Updater) return;
+                const statusBox = document.getElementById('upd-status-box');
+                btnApply.disabled = true;
+                try {
+                    const res = await MG.Updater.applyUpdate((pct) => {
+                        if (statusBox) {
+                            statusBox.textContent = `⏳ جاري تنزيل ملف APK... ${pct}%`;
+                        }
+                    });
+                    if (res && res.action === 'needs-permission' && statusBox) {
+                        statusBox.textContent = '⚠️ يرجى السماح بتثبيت التطبيقات من هذا المصدر ثم الضغط على «تثبيت التحديث الآن» مجدداً.';
+                    } else if (res && res.action === 'android-installer' && statusBox) {
+                        statusBox.textContent = '✅ تم تنزيل التحديث! أكمل التثبيت من نافذة النظام.';
+                    }
+                } catch (err) {
+                    if (statusBox) statusBox.textContent = `❌ تعذر تثبيت التحديث: ${err.message || err}`;
+                } finally {
+                    btnApply.disabled = false;
+                }
+            };
+        }
 
         if (btnExport) {
             btnExport.onclick = () => {
