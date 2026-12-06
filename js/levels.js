@@ -91,14 +91,17 @@ MG.Levels = (function () {
 
         // 1. Safe Starting Area
         fillGround(0, 12, 13);
-        // Helpful starter blocks in 1-1
+        // Helpful starter blocks & classic Fire Flower in 1-1
         if (world === 1 && level === 1) {
             grid[9][6] = TILE.QUESTION_POWER;
             grid[9][8] = TILE.BRICK;
             grid[9][9] = TILE.QUESTION_COIN;
             grid[9][10] = TILE.BRICK;
+            collectibles.push({ type: 'fire_flower', x: 5 * T + 6, y: 12 * T + 4 });
             collectibles.push({ type: 'coin', x: 8 * T + 6, y: 8 * T });
             collectibles.push({ type: 'coin', x: 9 * T + 6, y: 8 * T });
+        } else if (level === 1) {
+            collectibles.push({ type: 'fire_flower', x: 5 * T + 6, y: 12 * T + 4 });
         }
 
         // 2. Build Mid-Level Chunks
@@ -259,6 +262,8 @@ MG.Levels = (function () {
         // 3. End Zone (Goal Pole OR Boss Arena)
         fillGround(endZoneStart, cols, 13);
         if (isBossLevel) {
+            // Classic weapon pickup before boss arena
+            collectibles.push({ type: world >= 3 ? 'hammer_suit' : 'fire_flower', x: (endZoneStart + 2) * T + 6, y: 12 * T + 4 });
             // Flat arena with a couple of tactical platforms
             for (let b = endZoneStart + 4; b <= endZoneStart + 7; b++) {
                 grid[9][b] = TILE.BRIDGE;

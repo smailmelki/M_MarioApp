@@ -244,9 +244,9 @@ MG.Sprites = (function () {
         const legSwing = p.onGround && Math.abs(p.vx) > 20 ? Math.sin(timeSec * 18) * 5 : 0;
 
         // Colors based on power state
-        const hatColor = p.state === 'fire' ? '#f8fafc' : '#ef4444';
-        const shirtColor = p.state === 'fire' ? '#ef4444' : '#ef4444';
-        const overallColor = p.state === 'fire' ? '#f97316' : '#2563eb';
+        const hatColor = p.state === 'fire' ? '#f8fafc' : p.state === 'hammer' ? '#1e293b' : '#ef4444';
+        const shirtColor = p.state === 'fire' ? '#ef4444' : p.state === 'hammer' ? '#475569' : '#ef4444';
+        const overallColor = p.state === 'fire' ? '#f97316' : p.state === 'hammer' ? '#f8fafc' : '#2563eb';
 
         // Boots / Legs
         ctx.fillStyle = '#78350f';
@@ -465,6 +465,16 @@ MG.Sprites = (function () {
             ctx.beginPath();
             ctx.arc(0, -4, 5, 0, Math.PI * 2);
             ctx.fill();
+        } else if (c.type === 'hammer_suit') {
+            ctx.shadowColor = '#38bdf8';
+            ctx.shadowBlur = 8;
+            ctx.fillStyle = '#92400e';
+            ctx.fillRect(-2, -2, 4, 13);
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillRect(-9, -9, 18, 8);
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(-9, -9, 18, 8);
         } else if (c.type === 'oneup') {
             ctx.fillStyle = '#22c55e';
             ctx.beginPath();

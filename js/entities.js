@@ -46,12 +46,14 @@ MG.Entities = (function () {
             this.vx = 0;
             this.vy = 0;
             this.facing = 1;
-            this.state = 'small'; // 'small' | 'big' | 'fire'
+            this.state = 'small'; // 'small' | 'big' | 'fire' | 'hammer'
+            this.weapon = 'none'; // 'none' | 'fire' | 'hammer'
             this.onGround = false;
             this.onIce = false;
             this.inQuicksand = false;
             this.coyoteTimer = 0;
             this.jumpBufferTimer = 0;
+            this.airJumpsLeft = 1;
             this.invincibleTimer = 0;
             this.starTimer = 0;
             this.fireCooldown = 0;
@@ -64,6 +66,7 @@ MG.Entities = (function () {
             const wasBig = this.state !== 'small';
             const willBeBig = newState !== 'small';
             this.state = newState;
+            this.weapon = (newState === 'fire' || newState === 'hammer') ? newState : 'none';
             if (!wasBig && willBeBig) {
                 this.y -= 14;
                 this.w = 30;
@@ -160,16 +163,18 @@ MG.Entities = (function () {
     }
 
     class Projectile {
-        constructor(x, y, vx, vy, fromPlayer = true) {
+        constructor(x, y, vx, vy, fromPlayer = true, kind = null) {
             this.x = x;
             this.y = y;
-            this.w = 14;
-            this.h = 14;
+            this.kind = kind || (fromPlayer ? 'fireball' : 'enemy');
+            this.w = this.kind === 'hammer' ? 18 : 14;
+            this.h = this.kind === 'hammer' ? 18 : 14;
             this.vx = vx;
             this.vy = vy;
             this.fromPlayer = fromPlayer;
             this.alive = true;
             this.bounces = 0;
+            this.rotation = 0;
         }
     }
 

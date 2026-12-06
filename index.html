@@ -31,6 +31,10 @@
                     <span class="hud-icon">⭐</span>
                     <span id="hud-stars" class="hud-value">0/3</span>
                 </div>
+                <div class="hud-item hud-weapon" title="السلاح النشط (F / Z)">
+                    <span id="hud-weapon-icon">🛡️</span>
+                    <span id="hud-weapon" class="hud-value">—</span>
+                </div>
             </div>
 
             <div class="hud-group hud-level-info">
@@ -76,7 +80,7 @@
         <!-- MAIN MENU -->
         <div id="screen-main" class="overlay-screen">
             <div class="menu-card main-card">
-                <div class="game-badge">إصدار 8-Bit كلاسيكي مطور</div>
+                <div class="game-badge">إصدار 8-Bit كلاسيكي مطور • <span id="menu-version-badge">v1.1.0</span></div>
                 <h1 class="game-title">Super Mario Classic</h1>
                 <h2 class="game-subtitle">ملكي منصف</h2>
                 <p class="dev-credit">تطوير: <strong>ملكي منصف</strong></p>
@@ -95,6 +99,7 @@
                         <button id="btn-how-to-play" class="btn btn-outline">📖 طريقة اللعب</button>
                         <button id="btn-achievements" class="btn btn-outline">🏅 الإنجازات</button>
                         <button id="btn-settings" class="btn btn-outline">⚙️ الإعدادات</button>
+                        <button id="btn-updates" class="btn btn-outline btn-update-entry">🔄 التحديثات <span id="update-dot" class="update-dot hidden"></span></button>
                     </div>
                 </div>
             </div>
@@ -146,6 +151,10 @@
                         </select>
                     </div>
                     <div class="setting-divider"></div>
+                    <div class="setting-row">
+                        <span>🔄 تحديثات اللعبة والنسخ الاحتياطي</span>
+                        <button id="btn-settings-updates" class="btn btn-secondary btn-sm">إدارة التحديثات</button>
+                    </div>
                     <div class="setting-row danger-zone">
                         <span>🗑️ إعادة ضبط التقدم المحفوظ</span>
                         <button id="btn-reset-progress" class="btn btn-danger btn-sm">مسح التقدم</button>
@@ -169,8 +178,8 @@
                         <h3>⌨️ التحكم بالحاسوب</h3>
                         <ul>
                             <li><strong>الأسهم</strong> أو <strong>WASD</strong>: الحركة يميناً ويساراً</li>
-                            <li><strong>Space</strong> أو <strong>W / ↑</strong>: القفز (اضغط أطول لقفزة أعلى)</li>
-                            <li><strong>Shift</strong> أو <strong>Z / X</strong>: الجري السريع وإطلاق الكرات النارية</li>
+                            <li><strong>Space</strong> أو <strong>W / ↑</strong>: القفز (اضغط مرتين للقفزة المزدوجة فوق الحواجز!)</li>
+                            <li><strong>F</strong> أو <strong>Z / X</strong> أو <strong>Shift</strong>: إطلاق السلاح (كرات النار / المطرقة) والجري السريع</li>
                             <li><strong>S / ↓</strong> فوق الأنابيب: الدخول إلى الممرات السرية</li>
                             <li><strong>Escape</strong>: إيقاف مؤقت</li>
                         </ul>
@@ -188,7 +197,8 @@
                         <h3>🎁 المكافآت والقوى</h3>
                         <ul>
                             <li>🍄 <strong>فطر القوة:</strong> يكبّر حجمك ويحميك من ضربة</li>
-                            <li>🔥 <strong>زهرة النار:</strong> تتيح إطلاق كرات نارية</li>
+                            <li>🔥 <strong>زهرة النار:</strong> تتيح إطلاق كرات نارية مرتدة</li>
+                            <li>🔨 <strong>مطرقة ماريو:</strong> مطرقة كلاسيكية تحطم الطوب وتقضي على الأعداء المدرعين</li>
                             <li>⭐ <strong>نجمة الحصانة:</strong> حصانة مؤقتة وسرعة</li>
                             <li>💚 <strong>قلب الحياة:</strong> يمنحك حياة إضافية (أو جمع 100 عملة)</li>
                             <li>🌟 <strong>النجوم المخفية:</strong> 3 نجوم سرية في كل مستوى</li>
@@ -290,6 +300,59 @@
             </div>
         </div>
 
+        <!-- IN-APP UPDATER MODAL -->
+        <div id="screen-update" class="overlay-screen hidden">
+            <div class="menu-card wide-card">
+                <div class="card-header">
+                    <h2>🔄 مركز التحديثات والنسخ الاحتياطي</h2>
+                    <button class="btn-close" data-back="screen-main">✖</button>
+                </div>
+                <div class="update-summary">
+                    <div class="update-ver-box">
+                        <span>الإصدار الحالي</span>
+                        <strong id="upd-current-ver">1.1.0</strong>
+                    </div>
+                    <div class="update-ver-box">
+                        <span>أحدث إصدار متاح</span>
+                        <strong id="upd-remote-ver">—</strong>
+                    </div>
+                    <div class="update-ver-box">
+                        <span>تاريخ الإصدار</span>
+                        <strong id="upd-release-date">—</strong>
+                    </div>
+                </div>
+
+                <div id="upd-status-box" class="update-status-box">
+                    اضغط على «التحقق من التحديثات» لفحص توفر نسخة جديدة.
+                </div>
+
+                <div class="update-url-row">
+                    <label for="opt-update-url">رابط ملف التحديث (version.json):</label>
+                    <input type="text" id="opt-update-url" class="update-input" placeholder="version.json أو https://.../version.json" dir="ltr">
+                </div>
+
+                <div id="upd-changelog-wrap" class="update-changelog hidden">
+                    <h3>✨ ما الجديد في هذا الإصدار:</h3>
+                    <ul id="upd-changelog-list"></ul>
+                </div>
+
+                <div class="menu-row-2 update-actions">
+                    <button id="btn-check-update" class="btn btn-secondary">🔍 التحقق من التحديثات</button>
+                    <button id="btn-apply-update" class="btn btn-primary hidden">⬇️ تثبيت التحديث الآن</button>
+                </div>
+
+                <div class="setting-divider"></div>
+                <div class="backup-section">
+                    <p class="muted-text">لحماية تقدمك بين التحديثات، يتم حفظ بياناتك تلقائياً، ويمكنك أيضاً تصدير أو استيراد نسخة احتياطية:</p>
+                    <div class="menu-row-2">
+                        <button id="btn-export-save" class="btn btn-outline btn-sm">💾 تصدير التقدم</button>
+                        <button id="btn-import-save" class="btn btn-outline btn-sm">📥 استيراد التقدم</button>
+                        <input type="file" id="input-import-save" accept=".json,application/json" class="hidden">
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- CONFIRM RESET MODAL -->
         <div id="screen-confirm" class="overlay-screen hidden">
             <div class="menu-card">
@@ -311,6 +374,7 @@
     <script src="js/entities.js" defer></script>
     <script src="js/levels.js" defer></script>
     <script src="js/engine.js" defer></script>
+    <script src="js/updater.js" defer></script>
     <script src="js/ui.js" defer></script>
     <script src="js/main.js" defer></script>
 </body>
