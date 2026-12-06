@@ -9,6 +9,6 @@
     "تحسين فيزياء القفز فوق الحواجز والأنابيب وإضافة القفزة المزدوجة في الهواء وتسهيل الصعود عند الحواف",
     "إضافة نظام التحديث الذكي من داخل التطبيق مع التحقق من الإصدارات الجديدة وحفظ التقدم تلقائياً"
   ],
-  "downloadUrl": "",
+  "downloadUrl": "https://github.com/smailmelki/M_MarioApp/releases/download/v1.1.0/M_MarioApp-v1.1.0.zip",
   "manifestUrl": "version.json"
 }
