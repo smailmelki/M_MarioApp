@@ -12,6 +12,7 @@ const jsFiles = [
     'js/entities.js',
     'js/levels.js',
     'js/engine.js',
+    'js/updater.js',
     'js/ui.js',
     'js/main.js'
 ];
@@ -21,6 +22,10 @@ const htmlPath = path.join(root, 'index.html');
 const cssPath = path.join(root, 'css/style.css');
 if (!fs.existsSync(htmlPath) || !fs.existsSync(cssPath)) {
     throw new Error('Missing index.html or css/style.css');
+}
+const versionManifest = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
+if (!versionManifest.version || !fs.existsSync(path.join(root, 'sw.js'))) {
+    throw new Error('Missing or invalid version.json / sw.js');
 }
 
 const html = fs.readFileSync(htmlPath, 'utf8');
@@ -129,8 +134,16 @@ sandbox.MG.Engine.setInput('jump', true);
 for (let i = 0; i < 300; i++) {
     nowMs += 16;
     if (i === 10) sandbox.MG.Engine.setInput('jump', false);
+    if (i === 15) sandbox.MG.Engine.setInput('jump', true); // Double jump test
+    if (i === 25) sandbox.MG.Engine.setInput('jump', false);
     if (i === 50) sandbox.MG.Engine.setInput('run', true);
+    if (i === 60) sandbox.MG.Engine.setInput('fire', true);
+    if (i === 70) sandbox.MG.Engine.setInput('fire', false);
     if (rafCb) rafCb(nowMs);
+}
+
+if (sandbox.MG.Updater.compareVersions('1.2.0', '1.1.0') !== 1 || sandbox.MG.Updater.compareVersions('1.1.0', '1.1.0') !== 0) {
+    throw new Error('Updater version comparison failed');
 }
 
 sandbox.MG.Engine.loadLevel(8, 5, true);

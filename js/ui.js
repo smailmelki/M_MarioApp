@@ -13,7 +13,8 @@ MG.UI = (function () {
         'screen-level-clear',
         'screen-gameover',
         'screen-victory',
-        'screen-confirm'
+        'screen-confirm',
+        'screen-update'
     ];
 
     let selectedWorldTab = 1;
@@ -99,13 +100,28 @@ MG.UI = (function () {
         showScreen('screen-victory');
     }
 
-    function updateHud({ score, coins, lives, stars, world, level, time }) {
+    function updateHud({ score, coins, lives, stars, world, level, time, weapon }) {
         document.getElementById('hud-score').textContent = String(score).padStart(6, '0');
         document.getElementById('hud-coins').textContent = String(coins).padStart(2, '0');
         document.getElementById('hud-lives').textContent = lives;
         document.getElementById('hud-stars').textContent = `${stars}/3`;
         document.getElementById('hud-world').textContent = `${world}-${level}`;
         document.getElementById('hud-time').textContent = time;
+
+        const wIcon = document.getElementById('hud-weapon-icon');
+        const wLabel = document.getElementById('hud-weapon');
+        if (wIcon && wLabel) {
+            if (weapon === 'fire') {
+                wIcon.textContent = '🔥';
+                wLabel.textContent = 'نار';
+            } else if (weapon === 'hammer') {
+                wIcon.textContent = '🔨';
+                wLabel.textContent = 'مطرقة';
+            } else {
+                wIcon.textContent = '🛡️';
+                wLabel.textContent = '—';
+            }
+        }
     }
 
     function updateBossHud(boss, name) {
@@ -219,6 +235,8 @@ MG.UI = (function () {
             loadSettingsUI();
             showScreen('screen-settings');
         };
+        document.getElementById('btn-updates').onclick = () => openUpdateModal();
+        document.getElementById('btn-settings-updates').onclick = () => openUpdateModal();
 
         // Back buttons
         document.querySelectorAll('[data-back]').forEach(btn => {
@@ -299,6 +317,9 @@ MG.UI = (function () {
             if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ' || e.code === 'KeyX') {
                 MG.Engine.setInput('run', true);
             }
+            if (e.code === 'KeyF' || e.code === 'KeyJ') {
+                MG.Engine.setInput('fire', true);
+            }
             if (e.code === 'Escape') {
                 if (MG.Engine.getState() === 'playing') MG.Engine.pause();
                 else if (MG.Engine.getState() === 'paused') MG.Engine.resume();
@@ -315,6 +336,9 @@ MG.UI = (function () {
             if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') MG.Engine.setInput('jump', false);
             if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyZ' || e.code === 'KeyX') {
                 MG.Engine.setInput('run', false);
+            }
+            if (e.code === 'KeyF' || e.code === 'KeyJ') {
+                MG.Engine.setInput('fire', false);
             }
         });
 
@@ -343,8 +367,113 @@ MG.UI = (function () {
         el.addEventListener('pointerleave', end);
     }
 
+    function openUpdateModal() {
+        if (!MG.Updater) return;
+        document.getElementById('upd-current-ver').textContent = MG.Updater.getCurrentVersion();
+        document.getElementById('opt-update-url').value = MG.Updater.getSavedManifestUrl();
+        showScreen('screen-update');
+    }
+
+    async function runUpdateCheck() {
+        if (!MG.Updater) return;
+        const statusBox = document.getElementById('upd-status-box');
+        const applyBtn = document.getElementById('btn-apply-update');
+        const changelogWrap = document.getElementById('upd-changelog-wrap');
+        const changelogList = document.getElementById('upd-changelog-list');
+        const urlInput = document.getElementById('opt-update-url');
+
+        statusBox.className = 'update-status-box';
+        statusBox.textContent = '⏳ جاري التحقق من توفر تحديثات جديدة...';
+        applyBtn.classList.add('hidden');
+
+        const res = await MG.Updater.checkForUpdates(urlInput ? urlInput.value : '');
+        statusBox.textContent = res.message;
+
+        if (res.remote) {
+            document.getElementById('upd-remote-ver').textContent = res.remote.version || '—';
+            document.getElementById('upd-release-date').textContent = res.remote.releaseDate || '—';
+            if (Array.isArray(res.remote.changelog) && res.remote.changelog.length > 0) {
+                changelogList.innerHTML = '';
+                res.remote.changelog.forEach(item => {
+                    const li = document.createElement('li');
+                    li.textContent = item;
+                    changelogList.appendChild(li);
+                });
+                changelogWrap.classList.remove('hidden');
+            }
+        }
+
+        if (res.status === 'update-available') {
+            statusBox.classList.add('status-available');
+            applyBtn.classList.remove('hidden');
+            document.getElementById('update-dot').classList.remove('hidden');
+        } else if (res.status === 'up-to-date') {
+            statusBox.classList.add('status-ok');
+            document.getElementById('update-dot').classList.add('hidden');
+        } else {
+            statusBox.classList.add('status-warn');
+        }
+    }
+
+    function bindUpdaterEvents() {
+        const btnCheck = document.getElementById('btn-check-update');
+        const btnApply = document.getElementById('btn-apply-update');
+        const btnExport = document.getElementById('btn-export-save');
+        const btnImport = document.getElementById('btn-import-save');
+        const fileInput = document.getElementById('input-import-save');
+
+        if (btnCheck) btnCheck.onclick = () => runUpdateCheck();
+        if (btnApply) btnApply.onclick = () => MG.Updater && MG.Updater.applyUpdate();
+
+        if (btnExport) {
+            btnExport.onclick = () => {
+                const json = MG.Updater.exportBackup();
+                const blob = new Blob([json], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `mario-backup-v${MG.Updater.getCurrentVersion()}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('تم تصدير النسخة الاحتياطية بنجاح');
+            };
+        }
+
+        if (btnImport && fileInput) {
+            btnImport.onclick = () => fileInput.click();
+            fileInput.onchange = (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    try {
+                        MG.Updater.importBackup(reader.result);
+                        showToast('تم استيراد التقدم! جاري تحديث العرض...');
+                        setTimeout(() => location.reload(), 900);
+                    } catch (err) {
+                        showToast('فشل استيراد الملف: تأكد من صحته');
+                    }
+                };
+                reader.readAsText(file);
+            };
+        }
+
+        const badge = document.getElementById('menu-version-badge');
+        if (badge && MG.Updater) {
+            badge.textContent = `v${MG.Updater.getCurrentVersion()}`;
+        }
+
+        if (MG.Updater) {
+            MG.Updater.init(() => {
+                const dot = document.getElementById('update-dot');
+                if (dot) dot.classList.remove('hidden');
+            });
+        }
+    }
+
     function init() {
         bindEvents();
+        bindUpdaterEvents();
         showMainMenu();
     }
 

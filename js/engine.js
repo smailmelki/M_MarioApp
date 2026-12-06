@@ -43,6 +43,7 @@ MG.Engine = (function () {
         jump: false,
         jumpJustPressed: false,
         run: false,
+        fire: false,
         fireJustPressed: false
     };
 
@@ -50,6 +51,9 @@ MG.Engine = (function () {
         if (key === 'jump') {
             if (val && !input.jump) input.jumpJustPressed = true;
             input.jump = val;
+        } else if (key === 'fire') {
+            if (val && !input.fire) input.fireJustPressed = true;
+            input.fire = val;
         } else if (key === 'run') {
             if (val && !input.run) input.fireJustPressed = true;
             input.run = val;
@@ -245,45 +249,75 @@ MG.Engine = (function () {
             else if (player.vx < 0) player.vx = Math.min(0, player.vx + decel * dt);
         }
 
-        // Coyote & Jump Buffer
-        if (player.onGround) player.coyoteTimer = C.COYOTE_TIME;
-        else player.coyoteTimer -= dt;
+        // Coyote, Double Jump & Jump Buffer
+        if (player.onGround) {
+            player.coyoteTimer = C.COYOTE_TIME;
+            player.airJumpsLeft = 1;
+        } else {
+            player.coyoteTimer -= dt;
+        }
 
         if (input.jumpJustPressed) player.jumpBufferTimer = C.JUMP_BUFFER;
         else player.jumpBufferTimer -= dt;
 
         if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
-            player.vy = C.JUMP_VELOCITY;
+            const runBonus = (input.run && Math.abs(player.vx) > C.WALK_SPEED * 0.8) ? C.RUN_JUMP_BONUS : 0;
+            player.vy = C.JUMP_VELOCITY + runBonus;
             player.onGround = false;
             player.coyoteTimer = 0;
             player.jumpBufferTimer = 0;
             player.ridingPlatform = null;
             MG.Audio.sfx.jump(player.state !== 'small');
+        } else if (input.jumpJustPressed && !player.onGround && player.coyoteTimer <= 0 && player.airJumpsLeft > 0) {
+            player.vy = C.DOUBLE_JUMP_VELOCITY;
+            player.airJumpsLeft--;
+            player.jumpBufferTimer = 0;
+            player.ridingPlatform = null;
+            MG.Audio.sfx.jump(true);
+            spawnSparkles(player.x + player.w / 2, player.y + player.h, '#e2e8f0', 7);
         }
 
-        // Variable jump height (cut velocity when jump released early)
-        if (!input.jump && player.vy < -180) {
-            player.vy *= Math.pow(C.JUMP_CUT_MULTIPLIER, dt * 15);
+        // Variable jump height (softer cut when jump released early)
+        if (!input.jump && player.vy < -160) {
+            player.vy *= Math.pow(C.JUMP_CUT_MULTIPLIER, dt * 12);
         }
 
-        // Fireball shooting
-        if (input.fireJustPressed && player.state === 'fire' && player.fireCooldown <= 0) {
-            const playerFireballs = projectiles.filter(p => p.fromPlayer).length;
-            if (playerFireballs < 3) {
-                projectiles.push(new E.Projectile(
-                    player.x + (player.facing > 0 ? player.w : -14),
-                    player.y + player.h * 0.4,
-                    player.facing * 430,
-                    -90,
-                    true
-                ));
-                player.fireCooldown = 0.28;
-                MG.Audio.sfx.fireball();
+        // Classic Mario Weapons (Fireball & Hammer)
+        if (input.fireJustPressed && player.fireCooldown <= 0) {
+            if (player.state === 'fire') {
+                const playerFireballs = projectiles.filter(p => p.fromPlayer && p.kind === 'fireball').length;
+                if (playerFireballs < 3) {
+                    projectiles.push(new E.Projectile(
+                        player.x + (player.facing > 0 ? player.w : -14),
+                        player.y + player.h * 0.38,
+                        player.facing * 440,
+                        -95,
+                        true,
+                        'fireball'
+                    ));
+                    player.fireCooldown = 0.24;
+                    MG.Audio.sfx.fireball();
+                }
+            } else if (player.state === 'hammer') {
+                const playerHammers = projectiles.filter(p => p.fromPlayer && p.kind === 'hammer').length;
+                if (playerHammers < 2) {
+                    projectiles.push(new E.Projectile(
+                        player.x + (player.facing > 0 ? player.w - 4 : -14),
+                        player.y + 4,
+                        player.facing * 275 + player.vx * 0.25,
+                        -460,
+                        true,
+                        'hammer'
+                    ));
+                    player.fireCooldown = 0.32;
+                    MG.Audio.sfx.fireball();
+                }
             }
         }
 
-        // Gravity
-        const grav = player.inQuicksand ? C.GRAVITY * 0.45 : C.GRAVITY;
+        // Gravity (snappier descent when falling)
+        const fallMult = player.vy > 0 ? C.FALL_GRAVITY_MULT : 1;
+        const grav = (player.inQuicksand ? C.GRAVITY * 0.45 : C.GRAVITY) * fallMult;
         player.vy = Math.min(C.MAX_FALL_SPEED, player.vy + grav * dt);
 
         // Move X and resolve
@@ -337,6 +371,27 @@ MG.Engine = (function () {
             for (let c = leftC; c <= rightC; c++) {
                 const tid = getTile(r, c);
                 if (E.isSolidTile(tid) && tid !== TILE.BRIDGE) {
+                    // Ledge step-up forgiveness for player clearing pipes/stairs/barriers
+                    if (ent === player && ent.vy >= -140) {
+                        const tileTop = r * T;
+                        const feetY = ent.y + ent.h;
+                        const overlapY = feetY - tileTop;
+                        const aboveTid = getTile(r - 1, c);
+                        const headRow = Math.floor((tileTop - ent.h + 2) / T);
+                        const headTid = getTile(headRow, c);
+                        if (
+                            overlapY > 0 &&
+                            overlapY <= C.LEDGE_STEP_UP_PX &&
+                            (!E.isSolidTile(aboveTid) || aboveTid === TILE.BRIDGE) &&
+                            (!E.isSolidTile(headTid) || headTid === TILE.BRIDGE)
+                        ) {
+                            ent.y = tileTop - ent.h;
+                            ent.vy = Math.min(0, ent.vy);
+                            ent.onGround = true;
+                            continue;
+                        }
+                    }
+
                     if (ent.vx > 0) {
                         ent.x = c * T - ent.w - 0.01;
                         ent.vx = 0;
@@ -431,7 +486,10 @@ MG.Engine = (function () {
             if (tid === TILE.QUESTION_COIN) {
                 collectCoin(bx, by);
             } else if (tid === TILE.QUESTION_POWER) {
-                const pType = player.state === 'small' ? 'mushroom' : 'fire_flower';
+                let pType = 'mushroom';
+                if (player.state === 'big') pType = 'fire_flower';
+                else if (player.state === 'fire') pType = 'hammer_suit';
+                else if (player.state === 'hammer') pType = 'fire_flower';
                 collectibles.push(new E.Collectible(pType, bx, by));
                 MG.Audio.sfx.powerup();
             } else if (tid === TILE.QUESTION_STAR) {
@@ -514,6 +572,7 @@ MG.Engine = (function () {
                     const stomping = player.vy > 0 && (player.y + player.h - player.vy * dt) <= e.y + e.h * 0.55;
                     if (stomping && e.type !== 'armored') {
                         player.vy = C.BOUNCE_VELOCITY;
+                        player.airJumpsLeft = 1;
                         defeatEnemy(e, 150);
                     } else {
                         hurtPlayer();
@@ -569,6 +628,7 @@ MG.Engine = (function () {
                 damageBoss(2);
             } else if (player.vy > 0 && (player.y + player.h - player.vy * dt) <= boss.y + boss.h * 0.45) {
                 player.vy = C.BOUNCE_VELOCITY;
+                player.airJumpsLeft = 1;
                 damageBoss(1);
             } else {
                 hurtPlayer();
@@ -642,6 +702,13 @@ MG.Engine = (function () {
                     addScore(400);
                     MG.Audio.sfx.powerup();
                     spawnSparkles(player.x + player.w / 2, player.y + player.h / 2, '#f97316', 14);
+                    floatingTexts.push(new E.FloatingText(c.x, c.y - 10, 'سلاح النار! (F / Z)', '#fb923c'));
+                } else if (c.type === 'hammer_suit') {
+                    player.setPowerState('hammer');
+                    addScore(500);
+                    MG.Audio.sfx.powerup();
+                    spawnSparkles(player.x + player.w / 2, player.y + player.h / 2, '#94a3b8', 14);
+                    floatingTexts.push(new E.FloatingText(c.x, c.y - 10, 'مطرقة ماريو! (F / Z)', '#e2e8f0'));
                 } else if (c.type === 'star') {
                     player.starTimer = 9.0;
                     addScore(400);
@@ -662,16 +729,30 @@ MG.Engine = (function () {
                 projectiles.splice(i, 1);
                 continue;
             }
-            p.vy = Math.min(C.MAX_FALL_SPEED, p.vy + (p.fromPlayer ? C.GRAVITY * 0.65 : C.GRAVITY * 0.2) * dt);
+            const gravMult = p.kind === 'hammer' ? 0.95 : (p.fromPlayer ? 0.65 : 0.2);
+            p.vy = Math.min(C.MAX_FALL_SPEED, p.vy + C.GRAVITY * gravMult * dt);
             p.x += p.vx * dt;
             p.y += p.vy * dt;
+            if (p.kind === 'hammer') {
+                p.rotation += (p.vx >= 0 ? 1 : -1) * 14 * dt;
+            } else if (p.kind === 'fireball' && Math.random() < 0.35) {
+                particles.push(new E.Particle(p.x + p.w / 2, p.y + p.h / 2, (Math.random() - 0.5) * 40, -20, '#fb923c', 0.2, 3, false));
+            }
 
             // Tile hit
             const c = Math.floor((p.x + p.w / 2) / T);
             const r = Math.floor((p.y + p.h / 2) / T);
             const tid = getTile(r, c);
             if (E.isSolidTile(tid) && tid !== TILE.BRIDGE) {
-                if (p.fromPlayer && p.bounces < 3 && p.vy > 0) {
+                if (p.kind === 'hammer') {
+                    if (tid === TILE.BRICK) {
+                        setTile(r, c, TILE.EMPTY);
+                        addScore(50);
+                        MG.Audio.sfx.brickBreak();
+                        spawnBrickDebris(c * T + T / 2, r * T + T / 2);
+                        p.alive = false;
+                    }
+                } else if (p.fromPlayer && p.bounces < 3 && p.vy > 0) {
                     p.y = r * T - p.h;
                     p.vy = -260;
                     p.bounces++;
@@ -687,14 +768,14 @@ MG.Engine = (function () {
             if (p.fromPlayer) {
                 for (const e of enemies) {
                     if (e.alive && E.aabb(p, e)) {
-                        p.alive = false;
-                        defeatEnemy(e, 200);
+                        if (p.kind !== 'hammer') p.alive = false;
+                        defeatEnemy(e, p.kind === 'hammer' ? 250 : 200);
                         break;
                     }
                 }
                 if (p.alive && boss && boss.alive && E.aabb(p, boss)) {
                     p.alive = false;
-                    damageBoss(1);
+                    damageBoss(p.kind === 'hammer' ? 2 : 1);
                 }
             } else {
                 if (!player.dead && player.starTimer <= 0 && E.aabb(p, player)) {
@@ -754,7 +835,12 @@ MG.Engine = (function () {
 
     function hurtPlayer() {
         if (player.invincibleTimer > 0 || player.dead) return;
-        if (player.state !== 'small') {
+        if (player.state === 'fire' || player.state === 'hammer') {
+            player.setPowerState('big');
+            player.invincibleTimer = 1.6;
+            MG.Audio.sfx.hurt();
+            spawnSparkles(player.x + player.w / 2, player.y + player.h / 2, '#fff', 10);
+        } else if (player.state === 'big') {
             player.setPowerState('small');
             player.invincibleTimer = 1.6;
             MG.Audio.sfx.hurt();
@@ -885,14 +971,30 @@ MG.Engine = (function () {
 
         // Projectiles
         for (const p of projectiles) {
-            ctx.fillStyle = p.fromPlayer ? '#f97316' : '#a855f7';
-            ctx.beginPath();
-            ctx.arc(p.x + p.w / 2, p.y + p.h / 2, p.w / 2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#fef08a';
-            ctx.beginPath();
-            ctx.arc(p.x + p.w / 2, p.y + p.h / 2, p.w / 4, 0, Math.PI * 2);
-            ctx.fill();
+            if (p.kind === 'hammer') {
+                ctx.save();
+                ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+                ctx.rotate(p.rotation || 0);
+                // Hammer handle
+                ctx.fillStyle = '#92400e';
+                ctx.fillRect(-2, -2, 4, 11);
+                // Hammer head
+                ctx.fillStyle = '#cbd5e1';
+                ctx.fillRect(-8, -8, 16, 7);
+                ctx.strokeStyle = '#334155';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(-8, -8, 16, 7);
+                ctx.restore();
+            } else {
+                ctx.fillStyle = p.fromPlayer ? '#f97316' : '#a855f7';
+                ctx.beginPath();
+                ctx.arc(p.x + p.w / 2, p.y + p.h / 2, p.w / 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#fef08a';
+                ctx.beginPath();
+                ctx.arc(p.x + p.w / 2, p.y + p.h / 2, p.w / 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
         }
 
         // Particles
@@ -922,7 +1024,8 @@ MG.Engine = (function () {
             stars: levelStars.filter(Boolean).length,
             world: levelData.world,
             level: levelData.level,
-            time: Math.ceil(timeLeft)
+            time: Math.ceil(timeLeft),
+            weapon: player ? player.weapon : 'none'
         });
     }
 
