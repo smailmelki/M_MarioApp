@@ -1,6 +1,6 @@
 {
   "name": "super-mario-classic-monsif",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Super Mario Classic – ملكي منصف (2D HTML5 Canvas Platformer)",
   "main": "index.html",
   "scripts": {

@@ -8,6 +8,7 @@ const copyItems = [
     'index.html',
     'version.json',
     'sw.js',
+    'assets',
     'css',
     'js'
 ];

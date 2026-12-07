@@ -701,6 +701,10 @@ html, body {
     margin-bottom: 14px;
 }
 
+.update-summary-2 {
+    grid-template-columns: repeat(2, 1fr);
+}
+
 .update-ver-box {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid var(--card-border);

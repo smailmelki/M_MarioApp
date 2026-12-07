@@ -213,10 +213,10 @@ MG.Sprites = (function () {
                 break;
 
             case TILE.GOAL_POLE:
-                ctx.fillStyle = '#e2e8f0';
+                ctx.fillStyle = '#cbd5e1';
                 ctx.fillRect(x + T / 2 - 3, dy, 6, T);
-                ctx.fillStyle = '#22c55e';
-                ctx.fillRect(x + T / 2 + 3, dy + 4, 14, 10);
+                ctx.fillStyle = '#f8fafc';
+                ctx.fillRect(x + T / 2 - 1, dy, 2, T);
                 break;
         }
     }
@@ -503,9 +503,43 @@ MG.Sprites = (function () {
         ctx.closePath();
     }
 
+    function drawGoalFlag(ctx, goalCol, flagY, timeSec) {
+        const poleX = goalCol * T + T / 2;
+        const topY = 5 * T;
+
+        // Golden finial ball at top of pole
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(poleX, topY, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Waving Goal Flag
+        const wave = Math.sin(timeSec * 7) * 2;
+        const fx = poleX + 3;
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.moveTo(fx, flagY);
+        ctx.lineTo(fx + 28, flagY + 10 + wave);
+        ctx.lineTo(fx, flagY + 22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#14532d';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Star emblem on flag
+        ctx.fillStyle = '#fde047';
+        drawStarShape(ctx, fx + 10, flagY + 11 + wave * 0.4, 5, 5, 2.2);
+        ctx.fill();
+    }
+
     return {
         drawBackground,
         drawTile,
+        drawGoalFlag,
         drawPlayer,
         drawEnemy,
         drawBoss,

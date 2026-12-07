@@ -370,7 +370,6 @@ MG.UI = (function () {
     function openUpdateModal() {
         if (!MG.Updater) return;
         document.getElementById('upd-current-ver').textContent = MG.Updater.getCurrentVersion();
-        document.getElementById('opt-update-url').value = MG.Updater.getSavedManifestUrl();
         showScreen('screen-update');
     }
 
@@ -380,19 +379,18 @@ MG.UI = (function () {
         const applyBtn = document.getElementById('btn-apply-update');
         const changelogWrap = document.getElementById('upd-changelog-wrap');
         const changelogList = document.getElementById('upd-changelog-list');
-        const urlInput = document.getElementById('opt-update-url');
 
         statusBox.className = 'update-status-box';
         statusBox.textContent = '⏳ جاري التحقق من توفر تحديثات جديدة...';
         applyBtn.classList.add('hidden');
+        changelogWrap.classList.add('hidden');
 
-        const res = await MG.Updater.checkForUpdates(urlInput ? urlInput.value : '');
+        const res = await MG.Updater.checkForUpdates();
         statusBox.textContent = res.message;
 
         if (res.remote) {
             document.getElementById('upd-remote-ver').textContent = res.remote.version || '—';
-            document.getElementById('upd-release-date').textContent = res.remote.releaseDate || '—';
-            if (Array.isArray(res.remote.changelog) && res.remote.changelog.length > 0) {
+            if (res.status === 'update-available' && Array.isArray(res.remote.changelog) && res.remote.changelog.length > 0) {
                 changelogList.innerHTML = '';
                 res.remote.changelog.forEach(item => {
                     const li = document.createElement('li');

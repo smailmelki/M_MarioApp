@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>Super Mario Classic – ملكي منصف</title>
+    <link rel="icon" type="image/png" href="assets/favicon.png">
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -302,23 +303,19 @@
 
         <!-- IN-APP UPDATER MODAL -->
         <div id="screen-update" class="overlay-screen hidden">
-            <div class="menu-card wide-card">
+            <div class="menu-card">
                 <div class="card-header">
-                    <h2>🔄 مركز التحديثات والنسخ الاحتياطي</h2>
+                    <h2>🔄 تحديث اللعبة</h2>
                     <button class="btn-close" data-back="screen-main">✖</button>
                 </div>
-                <div class="update-summary">
+                <div class="update-summary update-summary-2">
                     <div class="update-ver-box">
                         <span>الإصدار الحالي</span>
-                        <strong id="upd-current-ver">1.1.0</strong>
+                        <strong id="upd-current-ver">1.2.0</strong>
                     </div>
                     <div class="update-ver-box">
-                        <span>أحدث إصدار متاح</span>
+                        <span>أحدث إصدار</span>
                         <strong id="upd-remote-ver">—</strong>
-                    </div>
-                    <div class="update-ver-box">
-                        <span>تاريخ الإصدار</span>
-                        <strong id="upd-release-date">—</strong>
                     </div>
                 </div>
 
@@ -326,13 +323,8 @@
                     اضغط على «التحقق من التحديثات» لفحص توفر نسخة جديدة.
                 </div>
 
-                <div class="update-url-row">
-                    <label for="opt-update-url">رابط ملف التحديث (version.json):</label>
-                    <input type="text" id="opt-update-url" class="update-input" placeholder="version.json أو https://.../version.json" dir="ltr">
-                </div>
-
                 <div id="upd-changelog-wrap" class="update-changelog hidden">
-                    <h3>✨ ما الجديد في هذا الإصدار:</h3>
+                    <h3>✨ ما الجديد:</h3>
                     <ul id="upd-changelog-list"></ul>
                 </div>
 
@@ -342,13 +334,10 @@
                 </div>
 
                 <div class="setting-divider"></div>
-                <div class="backup-section">
-                    <p class="muted-text">لحماية تقدمك بين التحديثات، يتم حفظ بياناتك تلقائياً، ويمكنك أيضاً تصدير أو استيراد نسخة احتياطية:</p>
-                    <div class="menu-row-2">
-                        <button id="btn-export-save" class="btn btn-outline btn-sm">💾 تصدير التقدم</button>
-                        <button id="btn-import-save" class="btn btn-outline btn-sm">📥 استيراد التقدم</button>
-                        <input type="file" id="input-import-save" accept=".json,application/json" class="hidden">
-                    </div>
+                <div class="menu-row-2">
+                    <button id="btn-export-save" class="btn btn-outline btn-sm">💾 نسخ التقدم احتياطياً</button>
+                    <button id="btn-import-save" class="btn btn-outline btn-sm">📥 استعادة التقدم</button>
+                    <input type="file" id="input-import-save" accept=".json,application/json" class="hidden">
                 </div>
             </div>
         </div>

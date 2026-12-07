@@ -34,6 +34,8 @@ MG.Engine = (function () {
     let enemiesDefeatedThisRun = 0;
     let checkpointPos = null;
     let bossDefeated = false;
+    let goalPole = null; // { col, flagY, topY, bottomY }
+    let flagSlide = null; // { active, targetPlayerY, targetFlagY, pauseTimer }
 
     const input = {
         left: false,
@@ -98,6 +100,14 @@ MG.Engine = (function () {
         bumpedBlocks = [];
         bossDefeated = false;
         boss = levelData.boss ? new E.Boss(levelData.boss.world, levelData.boss.x, levelData.boss.y) : null;
+        flagSlide = null;
+        goalPole = null;
+        for (let c = 0; c < levelData.cols; c++) {
+            if (levelData.grid[5] && levelData.grid[5][c] === TILE.GOAL_POLE) {
+                goalPole = { col: c, flagY: 5 * T + 4, topY: 5 * T + 4, bottomY: 13 * T - 28 };
+                break;
+            }
+        }
 
         timeLeft = levelData.timeLimit;
         enemiesDefeatedThisRun = 0;
@@ -167,6 +177,25 @@ MG.Engine = (function () {
     }
 
     function update(dt) {
+        if (flagSlide && flagSlide.active) {
+            const slideSpeed = 240;
+            if (player.y < flagSlide.targetPlayerY) {
+                player.y = Math.min(flagSlide.targetPlayerY, player.y + slideSpeed * dt);
+            }
+            if (goalPole && goalPole.flagY < flagSlide.targetFlagY) {
+                goalPole.flagY = Math.min(flagSlide.targetFlagY, goalPole.flagY + slideSpeed * dt);
+            }
+            if (player.y >= flagSlide.targetPlayerY && (!goalPole || goalPole.flagY >= flagSlide.targetFlagY)) {
+                flagSlide.pauseTimer -= dt;
+                if (flagSlide.pauseTimer <= 0) {
+                    flagSlide.active = false;
+                    completeLevel();
+                }
+            }
+            updateParticles(dt);
+            return;
+        }
+
         // Timer
         timeLeft -= dt;
         if (timeLeft <= 0) {
@@ -524,7 +553,7 @@ MG.Engine = (function () {
                     MG.Audio.sfx.powerup();
                     floatingTexts.push(new E.FloatingText(c * T, r * T - 10, 'نقطة حفظ!', '#38bdf8'));
                 } else if (tid === TILE.GOAL_POLE) {
-                    completeLevel();
+                    startFlagSlide(c);
                     return;
                 }
             }
@@ -658,6 +687,7 @@ MG.Engine = (function () {
             for (let r = 5; r < 13; r++) {
                 setTile(r, goalCol, TILE.GOAL_POLE);
             }
+            goalPole = { col: goalCol, flagY: 5 * T + 4, topY: 5 * T + 4, bottomY: 13 * T - 28 };
             floatingTexts.push(new E.FloatingText(boss.x, boss.y - 20, 'تم هزيمة الزعيم! اتجه للعلم!', '#22c55e'));
         }
     }
@@ -860,6 +890,32 @@ MG.Engine = (function () {
         MG.Audio.sfx.die();
     }
 
+    function startFlagSlide(col) {
+        if (flagSlide && flagSlide.active) return;
+        if (!goalPole) {
+            goalPole = { col, flagY: 5 * T + 4, topY: 5 * T + 4, bottomY: 13 * T - 28 };
+        }
+        player.vx = 0;
+        player.vy = 0;
+        player.facing = 1;
+        player.x = col * T + T / 2 - player.w / 2;
+        if (player.y < 5 * T) player.y = 5 * T;
+
+        const heightRatio = Math.max(0, Math.min(1, (13 * T - (player.y + player.h)) / (8 * T)));
+        const poleBonus = Math.round(100 + heightRatio * 400);
+        addScore(poleBonus);
+        MG.Audio.sfx.powerup();
+        spawnSparkles(col * T + T / 2, player.y, '#fbbf24', 14);
+        floatingTexts.push(new E.FloatingText(col * T, player.y - 10, `+${poleBonus}`, '#fde047'));
+
+        flagSlide = {
+            active: true,
+            targetPlayerY: 13 * T - player.h,
+            targetFlagY: goalPole.bottomY,
+            pauseTimer: 0.35
+        };
+    }
+
     function completeLevel() {
         if (state !== 'playing') return;
         const timeBonus = Math.ceil(timeLeft) * 10;
@@ -939,6 +995,11 @@ MG.Engine = (function () {
                 if (b) bumpOffset = -Math.sin((b.timer / 0.14) * Math.PI) * 8;
                 MG.Sprites.drawTile(ctx, tid, c * T, r * T, levelData.theme, timeSec, bumpOffset);
             }
+        }
+
+        // Goal Flag (slides down with player)
+        if (goalPole) {
+            MG.Sprites.drawGoalFlag(ctx, goalPole.col, goalPole.flagY, timeSec);
         }
 
         // Moving Platforms
