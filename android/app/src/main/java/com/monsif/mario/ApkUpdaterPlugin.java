@@ -2,6 +2,8 @@ package com.monsif.mario;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -19,114 +21,246 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "ApkUpdater")
 public class ApkUpdaterPlugin extends Plugin {
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+    private static final String PACKAGE_ID = "com.monsif.mario";
+    private static final long MAX_APK_SIZE = 200L * 1024L * 1024L;
+    private static final int MAX_REDIRECTS = 6;
+
+    private final ExecutorService executor =
+            Executors.newSingleThreadExecutor();
 
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String apkUrl = call.getString("url");
+
         if (apkUrl == null || apkUrl.trim().isEmpty()) {
             call.reject("Missing APK URL");
             return;
         }
 
+        try {
+            validateHttpsUrl(new URI(apkUrl.trim()));
+        } catch (Exception e) {
+            call.reject("Invalid or insecure APK URL");
+            return;
+        }
+
         Context context = getContext();
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                !context.getPackageManager().canRequestPackageInstalls()) {
-            Intent permIntent = new Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + context.getPackageName())
-            );
-            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(permIntent);
-            JSObject res = new JSObject();
-            res.put("needsPermission", true);
-            call.resolve(res);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !context.getPackageManager().canRequestPackageInstalls()) {
+            try {
+                Intent intent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + context.getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+
+                JSObject result = new JSObject();
+                result.put("needsPermission", true);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Cannot open installation permission settings", e);
+            }
             return;
         }
 
         executor.execute(() -> {
-            HttpURLConnection conn = null;
+            File apkFile = null;
+            HttpURLConnection connection = null;
+
             try {
-                String currentUrl = apkUrl;
-                int redirects = 0;
-                while (redirects < 6) {
-                    URL url = new URL(currentUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(30000);
-                    conn.setRequestProperty("User-Agent", "SuperMarioClassic-Android");
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_PERM ||
-                            code == HttpURLConnection.HTTP_MOVED_TEMP ||
-                            code == HttpURLConnection.HTTP_SEE_OTHER ||
-                            code == 307 || code == 308) {
-                        String loc = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        if (loc == null) throw new Exception("Redirect without Location");
-                        currentUrl = loc;
-                        redirects++;
-                    } else {
-                        break;
+                File updateDir = new File(context.getCacheDir(), "apk_updates");
+
+                if (!updateDir.exists() && !updateDir.mkdirs()) {
+                    throw new Exception("Cannot create update directory");
+                }
+
+                apkFile = new File(updateDir, "update.apk");
+                if (apkFile.exists() && !apkFile.delete()) {
+                    throw new Exception("Cannot remove previous APK");
+                }
+
+                URI currentUri = new URI(apkUrl.trim());
+
+                for (int redirects = 0; ; redirects++) {
+                    validateHttpsUrl(currentUri);
+
+                    URL url = currentUri.toURL();
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(30000);
+                    connection.setRequestProperty(
+                            "User-Agent", "SuperMarioClassic-Android"
+                    );
+
+                    int status = connection.getResponseCode();
+
+                    if (status == 301 || status == 302 || status == 303
+                            || status == 307 || status == 308) {
+
+                        if (redirects >= MAX_REDIRECTS) {
+                            throw new Exception("Too many redirects");
+                        }
+
+                        String location = connection.getHeaderField("Location");
+                        connection.disconnect();
+                        connection = null;
+
+                        if (location == null || location.trim().isEmpty()) {
+                            throw new Exception("Redirect without Location");
+                        }
+
+                        currentUri = currentUri.resolve(location);
+                        continue;
                     }
+
+                    if (status < 200 || status >= 300) {
+                        throw new Exception("HTTP error " + status);
+                    }
+
+                    break;
                 }
 
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    throw new Exception("HTTP " + code);
+                long contentLength = connection.getContentLengthLong();
+
+                if (contentLength > MAX_APK_SIZE) {
+                    throw new Exception("APK exceeds maximum allowed size");
                 }
 
-                long total = conn.getContentLengthLong();
-                File outFile = new File(context.getCacheDir(), "update.apk");
-                if (outFile.exists()) outFile.delete();
+                try (InputStream input = new BufferedInputStream(
+                            connection.getInputStream());
+                     FileOutputStream output = new FileOutputStream(apkFile)) {
 
-                try (InputStream in = new BufferedInputStream(conn.getInputStream());
-                     FileOutputStream out = new FileOutputStream(outFile)) {
-                    byte[] buf = new byte[8192];
+                    byte[] buffer = new byte[8192];
                     long downloaded = 0;
-                    int lastPct = -1;
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        downloaded += n;
-                        if (total > 0) {
-                            int pct = (int) ((downloaded * 100) / total);
-                            if (pct != lastPct) {
-                                lastPct = pct;
-                                JSObject prog = new JSObject();
-                                prog.put("percent", pct);
-                                notifyListeners("downloadProgress", prog);
+                    int lastPercent = -1;
+                    int count;
+
+                    while ((count = input.read(buffer)) != -1) {
+                        downloaded += count;
+
+                        if (downloaded > MAX_APK_SIZE) {
+                            throw new Exception("APK exceeds maximum allowed size");
+                        }
+
+                        output.write(buffer, 0, count);
+
+                        if (contentLength > 0) {
+                            int percent = (int) (
+                                    downloaded * 100 / contentLength
+                            );
+
+                            if (percent != lastPercent) {
+                                lastPercent = percent;
+                                JSObject progress = new JSObject();
+                                progress.put("percent", percent);
+                                notifyListeners("downloadProgress", progress);
                             }
                         }
                     }
-                    out.flush();
+
+                    output.flush();
                 }
+
+                if (!apkFile.isFile() || apkFile.length() < 4) {
+                    throw new Exception("Downloaded APK is empty or incomplete");
+                }
+
+                verifyApk(context, apkFile);
 
                 Uri apkUri = FileProvider.getUriForFile(
                         context,
                         context.getPackageName() + ".fileprovider",
-                        outFile
+                        apkFile
                 );
+
                 Intent installIntent = new Intent(Intent.ACTION_VIEW);
-                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                installIntent.setDataAndType(
+                        apkUri,
+                        "application/vnd.android.package-archive"
+                );
+                installIntent.addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_ACTIVITY_NEW_TASK
+                );
+
                 context.startActivity(installIntent);
 
-                JSObject res = new JSObject();
-                res.put("started", true);
-                call.resolve(res);
+                JSObject result = new JSObject();
+                result.put("started", true);
+                call.resolve(result);
+
             } catch (Exception e) {
-                call.reject("APK download failed: " + e.getMessage(), e);
+                if (apkFile != null && apkFile.exists()) {
+                    // Remove incomplete or invalid downloads.
+                    apkFile.delete();
+                }
+
+                call.reject("APK update failed: " + e.getMessage(), e);
+
             } finally {
-                if (conn != null) conn.disconnect();
+                if (connection != null) {
+                    connection.disconnect();
+                }
             }
         });
+    }
+
+    private void validateHttpsUrl(URI uri) throws Exception {
+        if (uri == null
+                || !"https".equalsIgnoreCase(uri.getScheme())
+                || uri.getHost() == null
+                || uri.getUserInfo() != null) {
+            throw new Exception("Only valid HTTPS URLs are allowed");
+        }
+    }
+
+    private void verifyApk(Context context, File apkFile) throws Exception {
+        PackageManager pm = context.getPackageManager();
+
+        PackageInfo archiveInfo = pm.getPackageArchiveInfo(
+                apkFile.getAbsolutePath(),
+                0
+        );
+
+        if (archiveInfo == null || archiveInfo.applicationInfo == null) {
+            throw new Exception("Downloaded file is not a valid APK");
+        }
+
+        if (!PACKAGE_ID.equals(archiveInfo.packageName)) {
+            throw new Exception("APK package ID does not match this application");
+        }
+
+        PackageInfo installedInfo = pm.getPackageInfo(
+                context.getPackageName(),
+                0
+        );
+
+        long installedVersion;
+        long downloadedVersion;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installedVersion = installedInfo.getLongVersionCode();
+            downloadedVersion = archiveInfo.getLongVersionCode();
+        } else {
+            installedVersion = installedInfo.versionCode;
+            downloadedVersion = archiveInfo.versionCode;
+        }
+
+        if (downloadedVersion <= installedVersion) {
+            throw new Exception(
+                    "Downloaded APK is not newer than the installed version"
+            );
+        }
     }
 }

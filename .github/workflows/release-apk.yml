@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.1.0). Leave empty to use version.json.'
+        description: 'Release tag (must match version.json, e.g. v1.1.0)'
         required: false
         default: ''
 
@@ -17,14 +17,38 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Validate Android signing secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+
+          [[ -n "$ANDROID_KEYSTORE_BASE64" ]] || missing+=("ANDROID_KEYSTORE_BASE64")
+          [[ -n "$ANDROID_KEYSTORE_PASSWORD" ]] || missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [[ -n "$ANDROID_KEY_ALIAS" ]] || missing+=("ANDROID_KEY_ALIAS")
+          [[ -n "$ANDROID_KEY_PASSWORD" ]] || missing+=("ANDROID_KEY_PASSWORD")
+
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Release signing cannot continue. Missing required GitHub Actions secrets:"
+            printf ' - %s\n' "${missing[@]}"
+            exit 1
+          fi
+
+          echo "All required signing secrets are configured."
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Setup Java 21
@@ -37,55 +61,128 @@ jobs:
         run: npm ci
 
       - name: Verify game integrity
-        run: node scripts/verify.js
+        run: npm run verify
 
       - name: Build web bundle & sync Capacitor Android
         run: |
-          node scripts/build-web.js
+          npm run build:web
           npx cap sync android
 
       - name: Determine release version
         id: meta
+        shell: bash
+        env:
+          RELEASE_TAG_INPUT: ${{ inputs.tag }}
         run: |
-          VERSION=$(node -p "require('./version.json').version")
-          TAG="${{ github.event.inputs.tag }}"
-          if [ -z "$TAG" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
+          set -euo pipefail
+
+          VERSION="$(node -p "require('./version.json').version")"
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid version in version.json: $VERSION"
+            exit 1
           fi
-          if [ -z "$TAG" ]; then
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Manual release publishing is allowed only from the main branch."
+            exit 1
+          fi
+
+          if [[ -n "$RELEASE_TAG_INPUT" ]]; then
+            TAG="$RELEASE_TAG_INPUT"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
             TAG="v${VERSION}"
           fi
+
+          if [[ "$TAG" != "v${VERSION}" ]]; then
+            echo "::error::Release tag ($TAG) must match version.json (v${VERSION})."
+            exit 1
+          fi
+
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=SuperMarioClassic-${TAG}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Grant execute permission for Gradle
         run: chmod +x android/gradlew
 
-      - name: Build signed APK (Release if keystore secret exists, otherwise Debug)
+      - name: Build signed Release APK
+        shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
         run: |
-          cd android
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/release.keystore
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
+          set -euo pipefail
+
+          KEYSTORE_PATH="${RUNNER_TEMP}/mario-release.keystore"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+
+          if [[ ! -s "$KEYSTORE_PATH" ]]; then
+            echo "::error::The decoded Android keystore is empty or invalid."
+            exit 1
+          fi
+
+          (
+            cd android
+            ./gradlew --no-daemon assembleRelease \
+              -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
               -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
               -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk "../SuperMarioClassic-${{ steps.meta.outputs.tag }}.apk"
-          else
-            ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../SuperMarioClassic-${{ steps.meta.outputs.tag }}.apk"
+          )
+
+          APK_SOURCE="android/app/build/outputs/apk/release/app-release.apk"
+
+          if [[ ! -s "$APK_SOURCE" ]]; then
+            echo "::error::Release APK was not generated."
+            exit 1
           fi
 
+          # Verify APK signature
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT/build-tools" ]]; then
+            echo "::error::Android SDK build-tools not found."
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::apksigner was not found."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify --verbose --print-certs "$APK_SOURCE"
+
+          # Verify application package ID
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt -print | sort -V | tail -n 1)"
+
+          if [[ -z "$AAPT" ]]; then
+            echo "::error::aapt was not found."
+            exit 1
+          fi
+
+          PACKAGE_NAME="$("$AAPT" dump badging "$APK_SOURCE" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+
+          if [[ "$PACKAGE_NAME" != "com.monsif.mario" ]]; then
+            echo "::error::Unexpected APK package ID: $PACKAGE_NAME"
+            exit 1
+          fi
+
+          cp "$APK_SOURCE" "$APK_NAME"
+          echo "Verified signed Release APK: $APK_NAME"
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Super Mario Classic ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
-          files: "SuperMarioClassic-${{ steps.meta.outputs.tag }}.apk"
+          files: ${{ steps.meta.outputs.apk_name }}
